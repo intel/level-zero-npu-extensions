@@ -52,7 +52,8 @@ typedef enum _ze_graph_ext_version_t
     ZE_GRAPH_EXT_VERSION_1_19 = ZE_MAKE_VERSION( 1, 19),            ///< version 1.19
     ZE_GRAPH_EXT_VERSION_1_20 = ZE_MAKE_VERSION( 1, 20),            ///< version 1.20
     ZE_GRAPH_EXT_VERSION_1_21 = ZE_MAKE_VERSION( 1, 21),            ///< version 1.21
-    ZE_GRAPH_EXT_VERSION_CURRENT = ZE_GRAPH_EXT_VERSION_1_21,       ///< latest known version
+    ZE_GRAPH_EXT_VERSION_1_22 = ZE_MAKE_VERSION( 1, 22),            ///< version 1.22
+    ZE_GRAPH_EXT_VERSION_CURRENT = ZE_GRAPH_EXT_VERSION_1_22,       ///< latest known version
     ZE_GRAPH_EXT_VERSION_FORCE_UINT32 = 0x7fffffff
 
 } ze_graph_ext_version_t;
@@ -102,6 +103,7 @@ typedef enum _ze_structure_type_graph_ext_t
     ZE_STRUCTURE_TYPE_GRAPH_ARGUMENT_TENSOR = 0xA,                  ///< ::ze_graph_argument_value_tensor_t
     ZE_STRUCTURE_TYPE_GRAPH_ARGUMENT_STRIDES = 0xB,                 ///< ::ze_graph_argument_value_strides_t
     ZE_STRUCTURE_TYPE_GRAPH_ARGUMENT_SIZE = 0x13,                   ///< ::ze_graph_argument_size_desc_t
+    ZE_STRUCTURE_TYPE_GRAPH_ARGUMENT_SHAPE = 0x14,                  ///< ::ze_graph_argument_shape_t
 
     ZE_STRUCTURE_TYPE_MUTABLE_GRAPH_ARGUMENT_EXP_DESC_DEPRECATED = 0x7, ///< ::ze_mutable_graph_argument_exp_desc_t
 
@@ -261,7 +263,7 @@ typedef enum _ze_graph_argument_type_t
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 #ifndef ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8
-/// @brief Maximum supported tensor rank for ze_graph_argument_properties_4_t::dims
+/// @brief Maximum supported tensor rank for 8D dims and shape arrays
 #define ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8 8
 #endif // ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8
 
@@ -359,8 +361,8 @@ typedef ze_result_t (ZE_APICALL *ze_pfnAppendGraphExecute_ext_t)(
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 #ifndef ZE_MAX_GRAPH_TENSOR_REF_DIMS
-/// @brief Maximum tensor reference dimensions size
-#define ZE_MAX_GRAPH_TENSOR_REF_DIMS 8
+/// @brief Deprecated alias of ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8, kept for source compatibility; use that instead
+#define ZE_MAX_GRAPH_TENSOR_REF_DIMS ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8
 #endif // ZE_MAX_GRAPH_TENSOR_REF_DIMS
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -404,7 +406,7 @@ typedef struct _ze_graph_argument_metadata_t
     ze_graph_argument_type_t type;                                  ///< [out] type of argument
     char friendly_name[ZE_MAX_GRAPH_ARGUMENT_NAME];                 ///< [out] friendly name
     ze_graph_metadata_type data_type;                               ///< [out] data type of argument
-    uint64_t shape[ZE_MAX_GRAPH_TENSOR_REF_DIMS];                   ///< [out] tensor shape
+    uint64_t shape[ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8];        ///< [out] tensor shape
     uint32_t shape_size;                                            ///< [out] size of shape array
     char tensor_names[ZE_MAX_GRAPH_TENSOR_NAMES_SIZE][ZE_MAX_GRAPH_ARGUMENT_NAME]; ///< [out] tensor name array
     uint32_t tensor_names_count;                                    ///< [out] size of tensor name array
@@ -874,11 +876,12 @@ typedef ze_result_t (ZE_APICALL *ze_pfnGraphEvict_ext_t)(
 typedef struct _ze_graph_argument_properties_4_t
 {
     ze_structure_type_graph_ext_t stype;                            ///< [in] type of this structure
-    void* pNext;                                                    ///< [in,out][optional] must be null or a pointer to an extension-specific
+    void* pNext;                                                    ///< [in,out][optional] must be null or a pointer to ze_graph_argument_shape_t (v1.22)
     ze_graph_argument_type_t type;                                  ///< [out] type of graph argument
     ze_graph_argument_precision_t precision;                        ///< [out] precision of the compiled argument
     ze_graph_argument_layout_t layout;                              ///< [out] layout of the compiled argument
-    uint32_t dims[ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8];         ///< [out] tensor dimensions, upto 8D; only non-zero entries are valid
+    uint32_t dims[ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8];         ///< [out] tensor dimensions, upto 8D; unused entries are 0. Use
+                                                                    ///< ze_graph_argument_shape_t::dims_count for the exact rank
 
 } ze_graph_argument_properties_4_t;
 
@@ -925,6 +928,43 @@ typedef struct _ze_graph_argument_size_desc_t
     const void* pNext;                                              ///< [in][optional] strides or next argument descriptor
     size_t size;                                                    ///< [in] device-access byte span starting at the bound argument address
 } ze_graph_argument_size_desc_t;
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/// @brief Extension version 1.22
+///
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/// @brief Graph argument shape flags
+typedef uint32_t ze_graph_argument_shape_flags_t;
+typedef enum _ze_graph_argument_shape_flag_t
+{
+    ZE_GRAPH_ARGUMENT_SHAPE_FLAG_IR_SHAPE = ZE_BIT(0),              ///< shape and shape_size hold the IR shape; clear for an argument with no
+                                                                    ///< IR metadata (e.g. compiler-added state)
+    ZE_GRAPH_ARGUMENT_SHAPE_FLAG_FORCE_UINT32 = 0x7fffffff
+
+} ze_graph_argument_shape_flag_t;
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/// @brief Graph argument rank and IR shape, chained to ze_graph_argument_properties_4_t::pNext
+///
+/// @details
+///     - Only a driver reporting graph extension version 1.22 or later fills this structure; the caller must
+///       check the extension version before chaining it
+///     - 0 is a valid rank for both dims_count and shape_size (scalars)
+///     - Replaces the shape query through pfnGraphGetArgumentMetadata, which also copies the
+///       tensor names array; names are available through pfnGetArgumentNames
+typedef struct _ze_graph_argument_shape_t
+{
+    ze_structure_type_graph_ext_t stype;                            ///< [in] ZE_STRUCTURE_TYPE_GRAPH_ARGUMENT_SHAPE
+    void* pNext;                                                    ///< [in,out][optional] must be null or a pointer to an extension-specific
+    ze_graph_argument_shape_flags_t flags;                          ///< [out] 0 or a valid combination of ze_graph_argument_shape_flag_t
+    uint32_t dims_count;                                            ///< [out] rank of the compiled tensor; number of valid entries in
+                                                                    ///< ze_graph_argument_properties_4_t::dims
+    uint32_t shape_size;                                            ///< [out] rank of the IR shape; number of valid entries in shape.
+                                                                    ///< Valid only when ZE_GRAPH_ARGUMENT_SHAPE_FLAG_IR_SHAPE is set
+    uint64_t shape[ZE_MAX_GRAPH_ARGUMENT_DIMENSIONS_SIZE_8];        ///< [out] IR tensor shape, upto 8D
+
+} ze_graph_argument_shape_t;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /// @brief Table of Graph functions pointers
@@ -1014,6 +1054,9 @@ typedef struct _ze_graph_dditable_ext_t
 
     // version 1.21
     // no new functions, added ze_graph_argument_size_desc_t
+
+    // version 1.22
+    // no new functions, added ze_graph_argument_shape_t
 
 } ze_graph_dditable_ext_t;
 

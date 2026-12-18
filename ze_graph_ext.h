@@ -914,8 +914,11 @@ typedef ze_result_t (ZE_APICALL *ze_pfnGraphGetArgumentNames_ext_t)(
                                                                     ///<   1. Call first to query required size of pNames (pNames is nullptr)
                                                                     ///<   2. Allocate pNames of required size
                                                                     ///<   3. Call second time to retrieve pNames (caller owns the memory)
-                                                                    ///< Note: Associated tensor names are returned as a comma separated list of null-terminated strings.
-                                                                    ///<       The caller is responsible for parsing the string to extract individual tensor names.
+                                                                    ///< Note: Associated tensor names are returned as one null-terminated string, the names separated
+                                                                    ///<       by unescaped commas. From version 1.22, each backslash and each comma within a name is
+                                                                    ///<       preceded by a backslash, so names containing either split unambiguously; e.g. the names
+                                                                    ///<       "a,b" and "c\d" are returned as "a\,b,c\\d". A caller that requests an earlier version
+                                                                    ///<       receives the names joined by bare commas, unescaped.
     );
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1056,7 +1059,7 @@ typedef struct _ze_graph_dditable_ext_t
     // no new functions, added ze_graph_argument_size_desc_t
 
     // version 1.22
-    // no new functions, added ze_graph_argument_shape_t
+    // no new functions, added ze_graph_argument_shape_t; associated tensor names from pfnGetArgumentNames are escaped
 
 } ze_graph_dditable_ext_t;
 
